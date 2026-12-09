@@ -29,7 +29,9 @@ object ActionExecutor {
         }
     }
 
-    private fun run(c: JSONObject): String = when (c.optString("type", "")) {
+    private fun run(c: JSONObject): String {
+        val type = c.optString("type", "")
+        return when (type) {
         "click" -> {
             svc().click(c.optInt("x"), c.optInt("y")); "(${c.optInt("x")}, ${c.optInt("y")})"
         }
@@ -92,6 +94,7 @@ object ActionExecutor {
             UiBus.toast(appContext(), c.optString("text", "")); "toast"
         }
         else -> "unknown action: $type"
+        }
     }
 
     private fun svc(): TxAgentAccessibilityService =
