@@ -3,110 +3,246 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-    <title>txgent — AI Agent</title>
+    <meta name="color-scheme" content="light dark">
+    <title>txgent</title>
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div class="app">
-    <header class="topbar">
+<svg id="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-7a8 8 0 0 1 8-8h2a8 8 0 0 1 8 4z"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L21 2"/><path d="M17 6l3 3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3 3 15 0 18"/><path d="M12 3c-3 3-3 15 0 18"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M4.9 4.9l1.4 1.4"/><path d="M17.7 17.7l1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M4.9 19.1l1.4-1.4"/><path d="M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></symbol>
+</svg>
+
+<div class="backdrop" id="backdrop" onclick="closeDrawer()"></div>
+
+<aside class="drawer" id="drawer">
+    <div class="drawer-head">
         <div class="brand">
-            <div class="logo">✦</div>
-            <div>
-                <h1>txgent</h1>
-                <p>AI agent · Android bridge</p>
-            </div>
+            <div class="mark"><svg class="ico"><use href="#i-spark"></use></svg></div>
+            <div class="brand-text"><h1>txgent</h1><p>on-device AI agent</p></div>
         </div>
-        <div class="chips">
-            <span class="chip" id="chipAccess">Accessibility: …</span>
-            <span class="chip" id="chipOverlay">Overlay: …</span>
-            <span class="chip" id="chipKeys">Keys: …</span>
-        </div>
+        <button class="icon-btn" onclick="closeDrawer()" title="Close">
+            <svg class="ico"><use href="#i-x"></use></svg>
+        </button>
+    </div>
+    <nav class="drawer-nav">
+        <button class="nav-item active" data-page="chat" onclick="showPage('chat')">
+            <svg class="ico"><use href="#i-message"></use></svg><span>Chat</span>
+        </button>
+        <button class="nav-item" data-page="api" onclick="showPage('api')">
+            <svg class="ico"><use href="#i-key"></use></svg><span>API</span>
+        </button>
+        <button class="nav-item" data-page="daily" onclick="showPage('daily')">
+            <svg class="ico"><use href="#i-clock"></use></svg><span>Daily task</span>
+        </button>
+        <button class="nav-item" data-page="alarms" onclick="showPage('alarms')">
+            <svg class="ico"><use href="#i-bell"></use></svg><span>Alarms</span>
+        </button>
+        <button class="nav-item" data-page="notes" onclick="showPage('notes')">
+            <svg class="ico"><use href="#i-note"></use></svg><span>Notes</span>
+        </button>
+        <button class="nav-item" data-page="perms" onclick="showPage('perms')">
+            <svg class="ico"><use href="#i-shield"></use></svg><span>Permissions</span>
+        </button>
+    </nav>
+    <div class="drawer-foot">
+        <button class="nav-item" onclick="toggleTheme()">
+            <svg class="ico"><use href="#i-moon" id="themeIconDrawer"></use></svg><span>Theme</span>
+        </button>
+        <button class="nav-item" onclick="call('startOverlay')">
+            <svg class="ico"><use href="#i-layers"></use></svg><span>Floating panel</span>
+        </button>
+    </div>
+</aside>
+
+<div class="app">
+    <header class="top">
+        <button class="icon-btn" onclick="openDrawer()" title="Menu">
+            <svg class="ico"><use href="#i-menu"></use></svg>
+        </button>
+        <div class="top-title" id="pageTitle">Chat</div>
+        <button class="icon-btn" id="themeBtn" onclick="toggleTheme()" title="Theme">
+            <svg class="ico"><use href="#i-moon" id="themeIcon"></use></svg>
+        </button>
     </header>
 
-    <div class="permission-bar">
-        <button class="btn ghost" onclick="call('requestAccessibility')">Accessibility অনুমতি</button>
-        <button class="btn ghost" onclick="call('requestOverlay')">Overlay অনুমতি</button>
-        <button class="btn" onclick="call('startOverlay')">Floating panel চালু</button>
-        <button class="btn ghost" onclick="call('stopOverlay')">বন্ধ করুন</button>
-    </div>
+    <main class="pages">
+        <section class="page active" id="page-chat">
+            <div class="perm-strip">
+                <button class="perm" onclick="call('requestAccessibility')">
+                    <span class="perm-dot" id="permAccessDot"></span>
+                    <span class="perm-text"><strong>Accessibility</strong><small id="permAccess">checking…</small></span>
+                </button>
+                <button class="perm" onclick="call('requestOverlay')">
+                    <span class="perm-dot" id="permOverlayDot"></span>
+                    <span class="perm-text"><strong>Overlay</strong><small id="permOverlay">checking…</small></span>
+                </button>
+                <button class="perm" onclick="call('requestNotifications')">
+                    <span class="perm-dot" id="permNotifDot"></span>
+                    <span class="perm-text"><strong>Notifications</strong><small id="permNotif">checking…</small></span>
+                </button>
+            </div>
 
-    <main class="layout">
-        <section class="card chat-card">
-            <div class="card-head">
-                <h2>Agent chat</h2>
-                <span class="mini" id="modelLabel">model: …</span>
-            </div>
-            <div class="messages" id="messages">
-                <div class="msg bot">
-                    নমস্কার! আমি txgent। নিচে কাজ লিখুন — আমি Gemini API ব্যবহার করে সেটা কাজে রূপান্তর করব।
-                    <span class="hint">প্রথমে ৫টি Gemini key সেট করুন এবং Accessibility + Overlay অনুমতি দিন।</span>
+            <section class="card chat-card">
+                <div class="card-head">
+                    <h2>Messages</h2>
+                    <span class="mini" id="modelLabel">…</span>
+                    <button class="icon-btn overlay-close" onclick="call('collapseOverlay')" title="Close chat">
+                        <svg class="ico"><use href="#i-x"></use></svg>
+                    </button>
                 </div>
-            </div>
-            <div class="quick">
-                <button class="chip-btn" onclick="quick('Google-এ সার্চ করো: latest android news')">🔍 Google search</button>
-                <button class="chip-btn" onclick="quick('Open the browser')">🌐 Browser খুলুন</button>
-                <button class="chip-btn" onclick="quick('Write a note: ')">📝 Note লিখুন</button>
-                <button class="chip-btn" onclick="quick('একটা এলার্ম সেট করো ৭টায়')">⏰ Alarm</button>
-            </div>
-            <div class="composer">
-                <textarea id="prompt" rows="2" placeholder="যা করতে বলবেন লিখুন… (যেমন: ৫টা এলার্ম সেট করো)"></textarea>
-                <button class="btn send" id="sendBtn" onclick="send()">Send</button>
-            </div>
-            <div class="statusline" id="statusline">প্রস্তুত</div>
+                <div class="messages" id="messages"></div>
+                <div class="composer">
+                    <textarea id="prompt" rows="1" placeholder="যা করতে বলবেন লিখুন…"></textarea>
+                    <button class="send-btn" id="sendBtn" onclick="send()" title="Send">
+                        <svg class="ico"><use href="#i-send"></use></svg>
+                    </button>
+                </div>
+                <div class="composer-hint">Enter = new line · শুধু Send বাটনে পাঠাবে</div>
+            </section>
         </section>
 
-        <aside class="side">
-            <section class="card">
-                <div class="card-head">
-                    <h2>Gemini keys</h2>
-                    <span class="mini" id="keyCount">0 / 5</span>
-                </div>
-                <p class="note">কীগুলো শুধু আপনার ফোনে এনক্রিপ্ট করে থাকবে। রেপোতে যাবে না।</p>
-                <div class="keys" id="keys">
-                    <input type="password" id="key0" placeholder="AIza… key 1" autocomplete="off">
-                    <input type="password" id="key1" placeholder="key 2 (ঐচ্ছিক)" autocomplete="off">
-                    <input type="password" id="key2" placeholder="key 3 (ঐচ্ছিক)" autocomplete="off">
-                    <input type="password" id="key3" placeholder="key 4 (ঐচ্ছিক)" autocomplete="off">
-                    <input type="password" id="key4" placeholder="key 5 (ঐচ্ছিক)" autocomplete="off">
-                </div>
-                <input type="text" id="model" placeholder="model (default: gemini-2.5-flash)">
-                <div class="row">
-                    <button class="btn" onclick="saveKeys()">Save keys</button>
-                    <button class="btn ghost" onclick="call('testKeys')">Test keys</button>
-                </div>
-                <div class="keyresults" id="keyResults"></div>
-            </section>
+        <section class="page" id="page-api">
+            <div class="stack">
+                <section class="card">
+                    <div class="card-head">
+                        <h2>API</h2>
+                        <span class="mini" id="apiCount"></span>
+                    </div>
+                    <div class="segmented">
+                        <button id="modeGemini" onclick="setMode('gemini')">Gemini</button>
+                        <button id="modeCustom" onclick="setMode('custom')">Custom</button>
+                    </div>
 
-            <section class="card">
-                <div class="card-head"><h2>Daily task</h2></div>
-                <p class="note">প্রতিদিন নির্দিষ্ট সময়ে Gemini-কে prompt দিয়ে উত্তর নোটে save করবে।</p>
-                <div class="row three">
-                    <input type="number" id="dHour" min="0" max="23" value="5" placeholder="hour">
-                    <input type="number" id="dMinute" min="0" max="59" value="0" placeholder="min">
-                    <button class="btn" onclick="saveDaily()">Set</button>
-                </div>
-                <textarea id="dPrompt" rows="2" placeholder="প্রতিদিনের prompt…"></textarea>
-            </section>
+                    <div id="geminiPane">
+                        <p class="hint">শুধু API key দিন। key শেষ হলে পরের key-তে automatic loop চলবে — task থামবে না।</p>
+                        <input id="key0" type="password" placeholder="Gemini API key 1" autocomplete="off">
+                        <input id="key1" type="password" placeholder="Gemini API key 2" autocomplete="off">
+                        <input id="key2" type="password" placeholder="Gemini API key 3" autocomplete="off">
+                        <input id="key3" type="password" placeholder="Gemini API key 4" autocomplete="off">
+                        <input id="key4" type="password" placeholder="Gemini API key 5" autocomplete="off">
+                        <input id="key5" type="password" placeholder="Gemini API key 6" autocomplete="off">
+                        <input id="model" type="text" placeholder="model (default: gemini-2.5-flash)" autocomplete="off">
+                        <div class="row">
+                            <button class="btn" onclick="saveKeys()">Save keys</button>
+                            <button class="btn ghost" onclick="call('testKeys')">Test</button>
+                        </div>
+                    </div>
 
-            <section class="card">
-                <div class="card-head"><h2>Alarms</h2><span class="mini" id="alarmCount">0</span></div>
-                <div class="row">
-                    <input type="text" id="aLabel" placeholder="label" value="Alarm">
-                    <input type="number" id="aHour" min="0" max="23" placeholder="HH">
-                    <input type="number" id="aMinute" min="0" max="59" placeholder="MM">
-                    <button class="btn" onclick="addAlarm()">+</button>
-                </div>
-                <div class="list" id="alarmList"></div>
-            </section>
+                    <div id="customPane" class="hidden">
+                        <p class="hint">Base URL, name, API key, model — ৬টি পর্যন্ত। OpenAI-compatible endpoint।</p>
+                        <div id="profiles"></div>
+                        <button class="btn ghost small" onclick="addProfile()">
+                            <svg class="ico"><use href="#i-plus"></use></svg> Add profile
+                        </button>
+                        <div class="row">
+                            <button class="btn" onclick="saveProfiles()">Save profiles</button>
+                            <button class="btn ghost" onclick="call('testKeys')">Test</button>
+                        </div>
+                    </div>
 
-            <section class="card">
-                <div class="card-head">
-                    <h2>Notes</h2>
-                    <button class="link" onclick="call('clearNotes')">clear</button>
-                </div>
-                <div class="list" id="noteList"></div>
-            </section>
-        </aside>
+                    <div class="keyresults" id="keyResults"></div>
+                </section>
+            </div>
+        </section>
+
+        <section class="page" id="page-daily">
+            <div class="stack">
+                <section class="card">
+                    <div class="card-head"><h2>Daily task</h2></div>
+                    <p class="hint">প্রতিদিন নির্দিষ্ট সময়ে Gemini-কে prompt দিয়ে উত্তর notes-এ save করবে।</p>
+                    <div class="row three">
+                        <input id="dHour" type="number" min="0" max="23" placeholder="HH" value="5">
+                        <input id="dMinute" type="number" min="0" max="59" placeholder="MM" value="0">
+                        <button class="btn" onclick="saveDaily()">Set</button>
+                    </div>
+                    <textarea id="dPrompt" rows="3" placeholder="প্রতিদিনের prompt…"></textarea>
+                </section>
+                <section class="card">
+                    <div class="card-head"><h2>Quick actions</h2></div>
+                    <div class="action-grid">
+                        <button onclick="showPage('chat'); quick('Google-এ সার্চ করো: ')"><svg class="ico"><use href="#i-search"></use></svg><span>Search</span></button>
+                        <button onclick="showPage('chat'); quick('ব্রাউজার খুলে ')"><svg class="ico"><use href="#i-globe"></use></svg><span>Browser</span></button>
+                        <button onclick="call('startOverlay')"><svg class="ico"><use href="#i-layers"></use></svg><span>Floating</span></button>
+                        <button onclick="showPage('chat'); quick('একটা নোট লিখে রাখো: ')"><svg class="ico"><use href="#i-note"></use></svg><span>Note</span></button>
+                    </div>
+                </section>
+            </div>
+        </section>
+
+        <section class="page" id="page-alarms">
+            <div class="stack">
+                <section class="card">
+                    <div class="card-head"><h2>Alarms</h2><span class="mini" id="alarmCount">0</span></div>
+                    <div class="row alarm-row">
+                        <input id="aLabel" type="text" placeholder="label" value="Alarm">
+                        <input id="aHour" type="number" min="0" max="23" placeholder="HH">
+                        <input id="aMinute" type="number" min="0" max="59" placeholder="MM">
+                        <button class="btn" onclick="addAlarm()"><svg class="ico"><use href="#i-plus"></use></svg></button>
+                    </div>
+                    <div class="list" id="alarmList"></div>
+                </section>
+            </div>
+        </section>
+
+        <section class="page" id="page-notes">
+            <div class="stack">
+                <section class="card">
+                    <div class="card-head">
+                        <h2>Notes</h2>
+                        <button class="icon-btn" onclick="call('clearNotes')" title="Clear notes">
+                            <svg class="ico"><use href="#i-trash"></use></svg>
+                        </button>
+                    </div>
+                    <div class="list" id="noteList"></div>
+                </section>
+            </div>
+        </section>
+
+        <section class="page" id="page-perms">
+            <div class="stack">
+                <section class="card">
+                    <div class="card-head"><h2>Permissions</h2></div>
+                    <p class="hint">এই তিনটি অনুমতি ছাড়া ফোন কন্ট্রোল কাজ করবে না। সব সময় স্ট্যাটাস উপরে দেখা যাবে।</p>
+                    <div class="perm-list">
+                        <div class="perm-row">
+                            <svg class="ico"><use href="#i-shield"></use></svg>
+                            <div><strong>Accessibility</strong><small>স্ক্রিন পড়া, ট্যাপ/সোয়াইপ, টেক্সট বসানো · <span id="permPageAccess">checking…</span></small></div>
+                            <button class="btn ghost small" onclick="call('requestAccessibility')">Open</button>
+                        </div>
+                        <div class="perm-row">
+                            <svg class="ico"><use href="#i-layers"></use></svg>
+                            <div><strong>Overlay</strong><small>অন্য অ্যাপের উপরে ভাসমান chat bubble · <span id="permPageOverlay">checking…</span></small></div>
+                            <button class="btn ghost small" onclick="call('requestOverlay')">Open</button>
+                        </div>
+                        <div class="perm-row">
+                            <svg class="ico"><use href="#i-bell"></use></svg>
+                            <div><strong>Notifications</strong><small>alarm ও daily task-এর নোটিফিকেশন · <span id="permPageNotif">checking…</span></small></div>
+                            <button class="btn ghost small" onclick="call('requestNotifications')">Open</button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </section>
     </main>
 </div>
 <div id="toast"></div>

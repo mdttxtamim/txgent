@@ -1,11 +1,14 @@
 package com.txgent.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.webkit.JavascriptInterface
+import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -19,8 +22,11 @@ class TxBridge(private val context: Context) {
         val o = JSONObject()
         o.put("accessibility", TxAgentAccessibilityService.instance != null)
         o.put("overlay", Settings.canDrawOverlays(app))
+        o.put("notifications", NotificationManagerCompat.from(app).areNotificationsEnabled())
         o.put("keys", AgentEngine.getKeys().count { it.isNotBlank() })
-        o.put("keySlots", AgentEngine.getKeys().size)
+        o.put("keySlots", 6)
+        o.put("mode", AgentEngine.getMode())
+        o.put("profiles", AgentEngine.getProfiles())
         o.put("model", AgentEngine.getModel())
         o.put("activeKey", AgentEngine.activeIndex() + 1)
         o.put("dailyHour", Prefs.getInt("daily_hour", 5))
@@ -51,6 +57,29 @@ class TxBridge(private val context: Context) {
     }
 
     @JavascriptInterface
+    fun setMode(mode: String) {
+        AgentEngine.setMode(mode)
+        refresh()
+    }
+
+    @JavascriptInterface
+    fun getProfiles(): String = AgentEngine.getProfiles()
+
+    @JavascriptInterface
+    fun setProfiles(raw: String) {
+        AgentEngine.setProfiles(raw)
+        UiBus.toast(app, "Custom API profiles saved")
+        refresh()
+    }
+
+    @JavascriptInterface
+    fun copyText(text: String) {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("txgent", text))
+        UiBus.toast(app, "Copied")
+    }
+
+    @JavascriptInterface
     fun testKeys() {
         Thread {
             UiBus.emit("keys", AgentEngine.keyStatus())
@@ -63,6 +92,20 @@ class TxBridge(private val context: Context) {
         app.startActivity(
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+    }
+
+    @JavascriptInterface
+    fun requestNotifications() {
+        try {
+            app.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            UiBus.toast(app, "Notification settings খোলা যায়নি")
+        }
+        refresh()
     }
 
     @JavascriptInterface
@@ -99,6 +142,11 @@ class TxBridge(private val context: Context) {
     }
 
     @JavascriptInterface
+    fun collapseOverlay() {
+        OverlayService.collapseCurrent()
+    }
+
+    @JavascriptInterface
     fun runTask(text: String) {
         if (text.isBlank()) return
         UiBus.emit("busy", "true")
@@ -126,7 +174,7 @@ Rules: coordinates are screen pixels in the current orientation. For typing, an 
             val result = AgentEngine.generate(text, system)
             if (result.isFailure) {
                 val err = JSONObject()
-                    .put("reply", "All Gemini keys failed: ${result.exceptionOrNull()?.message}")
+                    .put("reply", "All API endpoints failed: ${result.exceptionOrNull()?.message}")
                     .put("actions", JSONArray())
                     .put("logs", JSONArray().put("failover exhausted"))
                 UiBus.emit("result", err.toString())

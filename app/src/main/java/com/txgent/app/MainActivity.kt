@@ -33,6 +33,15 @@ class MainActivity : Activity() {
         webView.evaluateJavascript("window.txRefresh && window.txRefresh()", null)
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        webView.evaluateJavascript("window.txRefresh && window.txRefresh()", null)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (webView.canGoBack()) webView.goBack() else super.onBackPressed()

@@ -12,17 +12,27 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import kotlin.math.abs
 
 /** Floating panel that can be dragged anywhere and expanded over any app. */
 class OverlayService : Service() {
 
+    companion object {
+        @Volatile
+        private var current: OverlayService? = null
+
+        fun collapseCurrent() {
+            current?.collapse()
+        }
+    }
+
     private lateinit var wm: WindowManager
     private var container: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var webView: WebView? = null
+    private var bubbleView: View? = null
     private var expanded = false
 
     private var downX = 0
@@ -34,6 +44,7 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        current = this
         Notifier.init(this)
         startForeground(1001, Notifier.build(this, "txgent", "Floating panel active"))
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -48,15 +59,14 @@ class OverlayService : Service() {
     private fun buildOverlay() {
         val dm = resources.displayMetrics
 
-        val bubble = TextView(this).apply {
-            text = "✦"
-            textSize = 20f
-            setTextColor(0xFF0B0E14.toInt())
-            setBackgroundColor(0xFF22D3EE.toInt())
-            gravity = Gravity.CENTER
-            val p = 22
-            setPadding(p, p, p, p)
+        val bubble = ImageView(this).apply {
+            setImageResource(R.drawable.ic_bubble)
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            elevation = dp(10).toFloat()
+            contentDescription = "txgent"
         }
+        bubbleView = bubble
 
         val web = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -69,7 +79,7 @@ class OverlayService : Service() {
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF0B0E14.toInt())
+            setBackgroundColor(0x00000000)
             addView(bubble)
             addView(web)
         }
@@ -122,12 +132,19 @@ class OverlayService : Service() {
             stopSelf()
             return
         }
-        WebViewSetup.apply(web, this)
+        WebViewSetup.apply(web, this, "#overlay")
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun collapse() {
+        if (expanded) toggle()
     }
 
     private fun toggle() {
         expanded = !expanded
         webView?.visibility = if (expanded) View.VISIBLE else View.GONE
+        bubbleView?.visibility = if (expanded) View.GONE else View.VISIBLE
         params?.let { p ->
             p.width = if (expanded) (resources.displayMetrics.widthPixels * 0.92f).toInt()
             else WindowManager.LayoutParams.WRAP_CONTENT
@@ -148,6 +165,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        current = null
         webView?.let { UiBus.unregister(it) }
         container?.let {
             try {

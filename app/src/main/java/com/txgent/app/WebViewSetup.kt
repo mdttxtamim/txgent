@@ -7,7 +7,7 @@ import android.webkit.WebView
 object WebViewSetup {
     const val URL = "file:///android_asset/web/index.html"
 
-    fun apply(webView: WebView, context: Context) {
+    fun apply(webView: WebView, context: Context, hash: String = "") {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -20,6 +20,6 @@ object WebViewSetup {
         webView.webChromeClient = WebChromeClient()
         webView.addJavascriptInterface(TxBridge(context), "TxAgent")
         UiBus.register(webView)
-        webView.loadUrl(URL)
+        webView.loadUrl(URL + hash)
     }
 }
