@@ -1,0 +1,2 @@
+-keep class com.txgent.app.** { *; }
+-dontwarn androidx.security.**

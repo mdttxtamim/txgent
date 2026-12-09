@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>txgent — AI Agent</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+    <header class="topbar">
+        <div class="brand">
+            <div class="logo">✦</div>
+            <div>
+                <h1>txgent</h1>
+                <p>AI agent · Android bridge</p>
+            </div>
+        </div>
+        <div class="chips">
+            <span class="chip" id="chipAccess">Accessibility: …</span>
+            <span class="chip" id="chipOverlay">Overlay: …</span>
+            <span class="chip" id="chipKeys">Keys: …</span>
+        </div>
+    </header>
+
+    <div class="permission-bar">
+        <button class="btn ghost" onclick="call('requestAccessibility')">Accessibility অনুমতি</button>
+        <button class="btn ghost" onclick="call('requestOverlay')">Overlay অনুমতি</button>
+        <button class="btn" onclick="call('startOverlay')">Floating panel চালু</button>
+        <button class="btn ghost" onclick="call('stopOverlay')">বন্ধ করুন</button>
+    </div>
+
+    <main class="layout">
+        <section class="card chat-card">
+            <div class="card-head">
+                <h2>Agent chat</h2>
+                <span class="mini" id="modelLabel">model: …</span>
+            </div>
+            <div class="messages" id="messages">
+                <div class="msg bot">
+                    নমস্কার! আমি txgent। নিচে কাজ লিখুন — আমি Gemini API ব্যবহার করে সেটা কাজে রূপান্তর করব।
+                    <span class="hint">প্রথমে ৫টি Gemini key সেট করুন এবং Accessibility + Overlay অনুমতি দিন।</span>
+                </div>
+            </div>
+            <div class="quick">
+                <button class="chip-btn" onclick="quick('Google-এ সার্চ করো: latest android news')">🔍 Google search</button>
+                <button class="chip-btn" onclick="quick('Open the browser')">🌐 Browser খুলুন</button>
+                <button class="chip-btn" onclick="quick('Write a note: ')">📝 Note লিখুন</button>
+                <button class="chip-btn" onclick="quick('একটা এলার্ম সেট করো ৭টায়')">⏰ Alarm</button>
+            </div>
+            <div class="composer">
+                <textarea id="prompt" rows="2" placeholder="যা করতে বলবেন লিখুন… (যেমন: ৫টা এলার্ম সেট করো)"></textarea>
+                <button class="btn send" id="sendBtn" onclick="send()">Send</button>
+            </div>
+            <div class="statusline" id="statusline">প্রস্তুত</div>
+        </section>
+
+        <aside class="side">
+            <section class="card">
+                <div class="card-head">
+                    <h2>Gemini keys</h2>
+                    <span class="mini" id="keyCount">0 / 5</span>
+                </div>
+                <p class="note">কীগুলো শুধু আপনার ফোনে এনক্রিপ্ট করে থাকবে। রেপোতে যাবে না।</p>
+                <div class="keys" id="keys">
+                    <input type="password" id="key0" placeholder="AIza… key 1" autocomplete="off">
+                    <input type="password" id="key1" placeholder="key 2 (ঐচ্ছিক)" autocomplete="off">
+                    <input type="password" id="key2" placeholder="key 3 (ঐচ্ছিক)" autocomplete="off">
+                    <input type="password" id="key3" placeholder="key 4 (ঐচ্ছিক)" autocomplete="off">
+                    <input type="password" id="key4" placeholder="key 5 (ঐচ্ছিক)" autocomplete="off">
+                </div>
+                <input type="text" id="model" placeholder="model (default: gemini-2.5-flash)">
+                <div class="row">
+                    <button class="btn" onclick="saveKeys()">Save keys</button>
+                    <button class="btn ghost" onclick="call('testKeys')">Test keys</button>
+                </div>
+                <div class="keyresults" id="keyResults"></div>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h2>Daily task</h2></div>
+                <p class="note">প্রতিদিন নির্দিষ্ট সময়ে Gemini-কে prompt দিয়ে উত্তর নোটে save করবে।</p>
+                <div class="row three">
+                    <input type="number" id="dHour" min="0" max="23" value="5" placeholder="hour">
+                    <input type="number" id="dMinute" min="0" max="59" value="0" placeholder="min">
+                    <button class="btn" onclick="saveDaily()">Set</button>
+                </div>
+                <textarea id="dPrompt" rows="2" placeholder="প্রতিদিনের prompt…"></textarea>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h2>Alarms</h2><span class="mini" id="alarmCount">0</span></div>
+                <div class="row">
+                    <input type="text" id="aLabel" placeholder="label" value="Alarm">
+                    <input type="number" id="aHour" min="0" max="23" placeholder="HH">
+                    <input type="number" id="aMinute" min="0" max="59" placeholder="MM">
+                    <button class="btn" onclick="addAlarm()">+</button>
+                </div>
+                <div class="list" id="alarmList"></div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <h2>Notes</h2>
+                    <button class="link" onclick="call('clearNotes')">clear</button>
+                </div>
+                <div class="list" id="noteList"></div>
+            </section>
+        </aside>
+    </main>
+</div>
+<div id="toast"></div>
+<script src="js/app.js"></script>
+</body>
+</html>

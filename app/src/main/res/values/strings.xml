@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">txgent</string>
+    <string name="accessibility_description">txgent AI agent: reads the screen, performs gestures and automations that you request, such as opening apps, searching the web and taking notes.</string>
+</resources>
