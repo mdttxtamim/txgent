@@ -95,7 +95,14 @@ body { transition: background .2s ease, color .2s ease; }
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px; margin-bottom: 14px;
 }
-@media (max-width: 620px) { .perm-strip { grid-template-columns: 1fr; } }
+@media (max-width: 620px) {
+    .perm-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .perm { padding: 8px; gap: 6px; border-radius: 11px; }
+    .perm-dot { width: 22px; height: 22px; }
+    .perm-dot .ico { width: 13px; height: 13px; }
+    .perm-text strong { font-size: 10.5px; }
+    .perm-text small { font-size: 9.5px; }
+}
 
 .perm {
     display: flex; align-items: center; gap: 10px;
