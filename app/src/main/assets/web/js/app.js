@@ -7,6 +7,11 @@ var editingId = null;
 var busy = false;
 var profiles = [];
 var profilesLoaded = false;
+var keyRowsBuilt = false;
+var attachment = null;
+var notesCache = [];
+var alarmsCache = [];
+var overlayMode = false;
 
 function $(id) { return document.getElementById(id); }
 
@@ -22,8 +27,8 @@ function esc(value) {
 
 function call(name) {
     var args = Array.prototype.slice.call(arguments, 1);
+    if (!window.TxAgent || typeof window.TxAgent[name] !== 'function') return null;
     try {
-        if (!window.TxAgent) { toast('Native bridge নেই'); return null; }
         return window.TxAgent[name].apply(window.TxAgent, args);
     } catch (e) {
         toast('Bridge error: ' + e.message);
@@ -59,6 +64,7 @@ function toggleTheme() {
 /* ---------- Drawer + pages ---------- */
 
 var PAGE_TITLES = {
+    dashboard: 'Dashboard',
     chat: 'Chat',
     api: 'API',
     daily: 'Daily task',
@@ -82,7 +88,8 @@ function closeDrawer() {
 }
 
 function showPage(name) {
-    if (!PAGE_TITLES[name]) name = 'chat';
+    if (overlayMode) name = 'chat';
+    if (!PAGE_TITLES[name]) name = 'dashboard';
     var pages = document.querySelectorAll('.page');
     for (var i = 0; i < pages.length; i++) {
         pages[i].classList.toggle('active', pages[i].id === 'page-' + name);
@@ -96,65 +103,62 @@ function showPage(name) {
     closeDrawer();
     if (name === 'notes') renderNotes(call('getNotes') || '[]');
     if (name === 'alarms') renderAlarms(call('getAlarms') || '[]');
+    if (name === 'perms' || name === 'dashboard') refresh();
     try { window.scrollTo(0, 0); } catch (e) {}
 }
 
-/* ---------- Permissions ---------- */
+/* ---------- Permissions / status ---------- */
 
-function renderPerm(dotId, textId, ok, yes, no) {
-    var dot = $(dotId);
-    var text = $(textId);
-    if (!dot || !text) return;
-    dot.className = 'perm-dot ' + (ok ? 'ok' : 'no');
-    dot.innerHTML = '<svg class="ico"><use href="#' + (ok ? 'i-check' : 'i-x') + '"></use></svg>';
-    text.textContent = ok ? yes : no;
-    text.className = ok ? 'ok' : 'no';
-}
-
-function renderPagePerm(id, ok) {
+function setBadge(id, ok) {
     var el = $(id);
     if (!el) return;
     el.textContent = ok ? 'Granted' : 'Not granted';
-    el.className = ok ? 'ok' : 'no';
+    el.className = 'badge ' + (ok ? 'ok' : 'no');
 }
 
 function renderStatus(incoming) {
     status = Object.assign({}, status, incoming || {});
 
-    renderPerm('permAccessDot', 'permAccess', !!status.accessibility, 'Granted', 'Not granted');
-    renderPerm('permOverlayDot', 'permOverlay', !!status.overlay, 'Granted', 'Not granted');
-    renderPerm('permNotifDot', 'permNotif', !!status.notifications, 'Granted', 'Not granted');
-
-    renderPagePerm('permPageAccess', !!status.accessibility);
-    renderPagePerm('permPageOverlay', !!status.overlay);
-    renderPagePerm('permPageNotif', !!status.notifications);
+    setBadge('permPageAccess', !!status.accessibility);
+    setBadge('permPageOverlay', !!status.overlay);
+    setBadge('permPageNotif', !!status.notifications);
 
     var mode = status.mode === 'custom' ? 'custom' : 'gemini';
     applyMode(mode);
 
     var active = status.activeKey || 1;
-    $('modelLabel').textContent = mode === 'custom'
-        ? 'custom endpoint · active #' + active
-        : 'model: ' + (status.model || '—') + ' · active key #' + active;
+    var label = $('modelLabel');
+    if (label) {
+        label.textContent = mode === 'custom'
+            ? 'custom endpoint · active #' + active
+            : 'model: ' + (status.model || '—') + ' · key #' + active;
+    }
 
-    var count = status.keys || 0;
-    $('apiCount').textContent = mode === 'custom'
-        ? (profiles.length || 0) + ' profiles'
-        : count + ' / 6 keys';
+    if (status.model && $('model') && !$('model').value && document.activeElement !== $('model')) {
+        $('model').value = status.model;
+    }
 
-    if (status.dailyHour != null) $('dHour').value = status.dailyHour;
-    if (status.dailyMinute != null) $('dMinute').value = status.dailyMinute;
-    if (status.dailyPrompt && !$('dPrompt').value) $('dPrompt').value = status.dailyPrompt;
+    updateApiCount();
+
+    if (status.keyMasks) renderKeyMasks(status.keyMasks);
+
+    var dh = $('dHour'), dm = $('dMinute'), dp = $('dPrompt');
+    if (dh && status.dailyHour != null && document.activeElement !== dh) dh.value = status.dailyHour;
+    if (dm && status.dailyMinute != null && document.activeElement !== dm) dm.value = status.dailyMinute;
+    if (dp && status.dailyPrompt && !dp.value && document.activeElement !== dp) dp.value = status.dailyPrompt;
 
     if (!profilesLoaded && status.profiles) {
         profiles = parseJson(status.profiles, []);
-        if (!profiles.length) profiles = [blankProfile()];
+        if (!Array.isArray(profiles) || !profiles.length) profiles = [blankProfile()];
         profilesLoaded = true;
         renderProfiles();
     }
+
+    renderDashboard();
 }
 
 function refresh() {
+    if (!window.TxAgent) return;
     var raw = call('getStatus');
     if (raw != null) renderStatus(parseJson(raw, {}));
 }
@@ -166,14 +170,246 @@ function applyMode(mode) {
     if (!g || !c) return;
     g.classList.toggle('active', mode === 'gemini');
     c.classList.toggle('active', mode === 'custom');
-    $('geminiPane').classList.toggle('hidden', mode !== 'gemini');
-    $('customPane').classList.toggle('hidden', mode !== 'custom');
+    var gp = $('geminiPane'), cp = $('customPane');
+    if (gp) gp.classList.toggle('hidden', mode !== 'gemini');
+    if (cp) cp.classList.toggle('hidden', mode !== 'custom');
 }
 
 function setMode(mode) {
     call('setMode', mode);
     applyMode(mode);
     refresh();
+    updateApiCount();
+}
+
+/* ---------- Dashboard ---------- */
+
+function renderDashboard() {
+    var perms = (status.accessibility ? 1 : 0) + (status.overlay ? 1 : 0) + (status.notifications ? 1 : 0);
+    if ($('statPerms')) $('statPerms').textContent = perms + '/3';
+    if ($('statApi')) $('statApi').textContent = String(apiProviderCount());
+    if ($('statAlarms')) $('statAlarms').textContent = String(alarmsCache.length);
+    if ($('statNotes')) $('statNotes').textContent = String(notesCache.length);
+
+    var bits = [];
+    bits.push('Accessibility ' + (status.accessibility ? 'on' : 'off'));
+    bits.push('Overlay ' + (status.overlay ? 'on' : 'off'));
+    bits.push(apiProviderCount() ? apiProviderCount() + ' API provider' : 'API সেট করুন');
+    if (status.overlayRunning) bits.push('Floating panel on');
+    if ($('dashStatus')) $('dashStatus').textContent = bits.join('  ·  ');
+}
+
+function apiProviderCount() {
+    if (status.mode === 'custom') {
+        return profiles.filter(function (p) { return p.baseUrl && p.apiKey && p.model; }).length;
+    }
+    return Number(status.keys || 0);
+}
+
+/* ---------- Gemini keys ---------- */
+
+function buildKeyFields() {
+    var box = $('geminiKeys');
+    if (!box || keyRowsBuilt) return;
+    for (var i = 0; i < 6; i++) {
+        var row = document.createElement('div');
+        row.className = 'key-row';
+
+        var input = document.createElement('input');
+        input.type = 'password';
+        input.id = 'key' + i;
+        input.placeholder = 'Gemini API key ' + (i + 1);
+        input.autocomplete = 'off';
+
+        var badge = document.createElement('span');
+        badge.className = 'key-badge';
+        badge.id = 'keySaved' + i;
+
+        var clear = document.createElement('button');
+        clear.className = 'msg-btn key-clear';
+        clear.title = 'Clear saved key';
+        clear.innerHTML = '<svg class="ico"><use href="#i-x"></use></svg>';
+        clear.onclick = (function (idx) {
+            return function () { clearKey(idx); };
+        })(i);
+
+        row.appendChild(input);
+        row.appendChild(badge);
+        row.appendChild(clear);
+        box.appendChild(row);
+    }
+    keyRowsBuilt = true;
+}
+
+function renderKeyMasks(masks) {
+    for (var i = 0; i < 6; i++) {
+        var badge = $('keySaved' + i);
+        var input = $('key' + i);
+        if (!badge || !input) continue;
+        var mask = masks && masks[i] ? String(masks[i]) : '';
+        badge.textContent = mask;
+        badge.classList.toggle('on', !!mask);
+        input.placeholder = mask ? 'New key to replace saved' : 'Gemini API key ' + (i + 1);
+    }
+}
+
+function saveKeys() {
+    var vals = [];
+    for (var i = 0; i < 6; i++) {
+        var el = $('key' + i);
+        vals.push(el ? (el.value || '').trim() : '');
+    }
+    var saved = (status.keyMasks || []).filter(function (x) { return !!x; }).length;
+    var entered = vals.filter(function (x) { return !!x; }).length;
+    if (!saved && !entered) { toast('কমপক্ষে ১টি API key দিন'); return; }
+
+    var model = ($('model').value || '').trim();
+    if (model) call('setModel', model);
+    call('setKeys', JSON.stringify(vals));
+
+    for (var j = 0; j < 6; j++) { if ($('key' + j)) $('key' + j).value = ''; }
+    toast('Gemini keys saved');
+    refresh();
+}
+
+function clearKey(index) {
+    call('clearKey', index);
+    toast('Saved key cleared');
+    refresh();
+}
+
+/* ---------- Custom profiles ---------- */
+
+function blankProfile() {
+    return { name: '', baseUrl: '', apiKey: '', model: '' };
+}
+
+function profileField(placeholder, value, type, onChange) {
+    var input = document.createElement('input');
+    input.type = type;
+    input.placeholder = placeholder;
+    input.value = value || '';
+    input.autocomplete = 'off';
+    input.oninput = function () { onChange(input.value); };
+    return input;
+}
+
+function renderProfiles() {
+    var box = $('profiles');
+    if (!box) return;
+    box.innerHTML = '';
+    profiles.forEach(function (p, i) {
+        var wrap = document.createElement('div');
+        wrap.className = 'profile';
+
+        var head = document.createElement('div');
+        head.className = 'profile-head';
+        var label = document.createElement('span');
+        label.textContent = 'Profile ' + (i + 1);
+        head.appendChild(label);
+
+        var remove = document.createElement('button');
+        remove.className = 'msg-btn';
+        remove.title = 'Remove';
+        remove.innerHTML = '<svg class="ico"><use href="#i-x"></use></svg>';
+        remove.onclick = function () {
+            profiles.splice(i, 1);
+            if (!profiles.length) profiles.push(blankProfile());
+            renderProfiles();
+        };
+        head.appendChild(remove);
+        wrap.appendChild(head);
+
+        wrap.appendChild(profileField('Name (e.g. OpenRouter)', p.name, 'text', function (v) { p.name = v; }));
+        wrap.appendChild(profileField('Base URL (https://api.example.com/v1)', p.baseUrl, 'text', function (v) { p.baseUrl = v; }));
+        wrap.appendChild(profileField('API key', p.apiKey, 'password', function (v) { p.apiKey = v; }));
+        wrap.appendChild(profileField('Model name', p.model, 'text', function (v) { p.model = v; }));
+
+        box.appendChild(wrap);
+    });
+    updateApiCount();
+    renderDashboard();
+}
+
+function addProfile() {
+    if (profiles.length >= 6) { toast('সর্বোচ্চ ৬টি profile'); return; }
+    profiles.push(blankProfile());
+    renderProfiles();
+}
+
+function saveProfiles() {
+    var clean = [];
+    profiles.forEach(function (p) {
+        var item = {
+            name: (p.name || '').trim(),
+            baseUrl: (p.baseUrl || '').trim(),
+            apiKey: (p.apiKey || '').trim(),
+            model: (p.model || '').trim()
+        };
+        if (item.name || item.baseUrl || item.apiKey || item.model) clean.push(item);
+    });
+    if (!clean.length) { toast('কমপক্ষে ১টি profile দিন'); return; }
+    for (var i = 0; i < clean.length; i++) {
+        var p = clean[i];
+        if (!p.baseUrl || !p.apiKey || !p.model) {
+            toast('Profile ' + (i + 1) + ': Base URL, API key ও model দিন');
+            return;
+        }
+        if (!/^https?:\/\//i.test(p.baseUrl)) {
+            toast('Profile ' + (i + 1) + ': Base URL http(s):// দিয়ে শুরু করুন');
+            return;
+        }
+    }
+    profiles = clean;
+    call('setProfiles', JSON.stringify(clean));
+    renderProfiles();
+    toast('Custom profiles saved');
+    refresh();
+}
+
+function updateApiCount() {
+    var mode = status.mode === 'custom' ? 'custom' : 'gemini';
+    var count = mode === 'custom'
+        ? profiles.filter(function (p) { return p.baseUrl && p.apiKey && p.model; }).length
+        : Number(status.keys || 0);
+    if ($('apiCount')) {
+        $('apiCount').textContent = mode === 'custom' ? count + ' / 6 profiles' : count + ' / 6 keys';
+    }
+}
+
+/* ---------- API test results ---------- */
+
+function testConnection() {
+    if (!window.TxAgent) { toast('Native bridge নেই'); return; }
+    var box = $('keyResults');
+    if (box) box.innerHTML = '<span class="mini">Testing… একে একে সব provider যাচাই হচ্ছে।</span>';
+    call('testKeys');
+}
+
+function renderKeyResults(raw) {
+    var arr = parseJson(raw, []);
+    var box = $('keyResults');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!Array.isArray(arr) || !arr.length) { box.textContent = 'কোনো API সেট করা নেই'; return; }
+    arr.forEach(function (r) {
+        var row = document.createElement('div');
+        row.className = 'kr-row';
+
+        var line = document.createElement('div');
+        line.innerHTML = esc(r.label || '#') +
+            ' <span class="' + (r.ok ? 'ok' : 'bad') + '">' + (r.ok ? 'OK' : 'FAIL') + '</span>' +
+            ' <span class="mini">' + esc(r.model || '') + '</span>';
+        row.appendChild(line);
+
+        if (r.error) {
+            var err = document.createElement('span');
+            err.className = 'kr-err';
+            err.textContent = String(r.error);
+            row.appendChild(err);
+        }
+        box.appendChild(row);
+    });
 }
 
 /* ---------- Messages ---------- */
@@ -182,6 +418,7 @@ function renderMessages() {
     var box = $('messages');
     if (!box) return;
     box.innerHTML = '';
+
     messages.forEach(function (m) {
         var row = document.createElement('div');
         row.className = 'msg-row ' + (m.role === 'user' ? 'right' : 'left');
@@ -214,6 +451,17 @@ function renderMessages() {
         row.appendChild(bubble);
         box.appendChild(row);
     });
+
+    if (busy) {
+        var row = document.createElement('div');
+        row.className = 'msg-row left';
+        var bubble = document.createElement('div');
+        bubble.className = 'bubble bot';
+        bubble.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+        row.appendChild(bubble);
+        box.appendChild(row);
+    }
+
     box.scrollTop = box.scrollHeight;
 }
 
@@ -226,8 +474,9 @@ function actionButton(title, icon, handler) {
     return b;
 }
 
-function addMessage(role, text, logs) {
+function addMessage(role, text, logs, extra) {
     var m = { id: ++msgSeq, role: role, text: text, logs: logs || [] };
+    if (extra) Object.assign(m, extra);
     messages.push(m);
     renderMessages();
     return m;
@@ -237,6 +486,7 @@ function setBusy(value) {
     busy = !!value;
     var btn = $('sendBtn');
     if (btn) btn.disabled = busy;
+    renderMessages();
 }
 
 function autosize() {
@@ -246,11 +496,37 @@ function autosize() {
     t.style.height = Math.min(t.scrollHeight, 150) + 'px';
 }
 
+function runAgent(text, att) {
+    if (!window.TxAgent) {
+        addMessage('bot', 'Native bridge নেই। এই UI টি txgent APK-তে চালান।');
+        setBusy(false);
+        return;
+    }
+    setBusy(true);
+    call('runTask', text, att ? JSON.stringify(att) : '');
+}
+
 function send() {
     var input = $('prompt');
-    if (!input) return;
+    if (!input || busy) return;
+
     var text = input.value.replace(/\s+$/, '');
-    if (!text || busy) return;
+    if (!text && !attachment) return;
+
+    var display = text;
+    var full = text;
+    var attForSend = null;
+
+    if (attachment) {
+        if (attachment.text) {
+            display = (text ? text + '\n\n' : '') + '[File: ' + attachment.name + ']';
+            full = (text ? text + '\n\n' : '') + '--- File: ' + attachment.name + ' ---\n' + attachment.text;
+        } else {
+            display = (text ? text + '\n\n' : '') + '[' + (attachment.mime.indexOf('image/') === 0 ? 'Image' : 'File') + ': ' + attachment.name + ']';
+            attForSend = { name: attachment.name, mime: attachment.mime, data: attachment.data };
+        }
+    }
+    if (!full && attForSend) full = 'এই ফাইলটি দেখো';
 
     if (editingId != null) {
         var current = null;
@@ -258,7 +534,8 @@ function send() {
             if (messages[i].id === editingId) { current = messages[i]; break; }
         }
         if (current) {
-            current.text = text;
+            current.text = display;
+            current.fullText = full;
             var idx = messages.indexOf(current);
             while (idx + 1 < messages.length && messages[idx + 1].role === 'bot') {
                 messages.splice(idx + 1, 1);
@@ -268,14 +545,15 @@ function send() {
         var sendBtn = $('sendBtn');
         if (sendBtn) sendBtn.title = 'Send';
     } else {
-        addMessage('user', text);
+        addMessage('user', display, [], { fullText: full, attachment: attForSend });
     }
 
     input.value = '';
+    attachment = null;
+    renderAttachPreview();
     autosize();
     renderMessages();
-    setBusy(true);
-    call('runTask', text);
+    runAgent(full, attForSend);
 }
 
 function startEdit(id) {
@@ -299,124 +577,134 @@ function retry(id) {
     }
     if (index < 0) return;
     var userText = null;
+    var att = null;
     for (var j = index - 1; j >= 0; j--) {
-        if (messages[j].role === 'user') { userText = messages[j].text; break; }
+        if (messages[j].role === 'user') {
+            userText = messages[j].fullText || messages[j].text;
+            att = messages[j].attachment || null;
+            break;
+        }
     }
     if (!userText) { toast('আগের prompt পাওয়া যায়নি'); return; }
     messages.splice(index, 1);
     renderMessages();
-    setBusy(true);
-    call('runTask', userText);
+    runAgent(userText, att);
 }
 
 function copyText(text) {
-    call('copyText', text);
+    if (window.TxAgent) { call('copyText', text); return; }
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(function () { toast('Copied'); });
+    }
 }
 
 function quick(text) {
     var input = $('prompt');
+    if (!input) return;
     input.value = text;
     input.focus();
     autosize();
 }
 
-/* ---------- API settings ---------- */
+/* ---------- Attachments ---------- */
 
-function saveKeys() {
-    var keys = [];
-    for (var i = 0; i < 6; i++) {
-        var el = $('key' + i);
-        keys.push(el ? (el.value || '').trim() : '');
+function pickFile() {
+    if (overlayMode) { toast('Floating panel-এ file upload নেই'); return; }
+    var input = $('fileInput');
+    if (input) input.click();
+}
+
+function onFilePicked(e) {
+    var file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) { toast('ফাইল ৪ MB-এর মধ্যে হতে হবে'); return; }
+
+    var mime = file.type || '';
+    var isImage = /^image\//.test(mime) || /\.(png|jpe?g|gif|webp|heic|heif)$/i.test(file.name);
+    var isPdf = mime === 'application/pdf' || /\.pdf$/i.test(file.name);
+    var isText = /^text\//.test(mime) || /\.(md|json|csv|txt|log|xml|ya?ml|js|ts|py|kt|java|html|css)$/i.test(file.name);
+    if (!mime) mime = isImage ? 'image/*' : (isPdf ? 'application/pdf' : 'text/plain');
+
+    if (isPdf && status.mode === 'custom') { toast('PDF শুধু Gemini mode-এ পাঠানো যায়'); return; }
+    if (!isImage && !isPdf && !isText) { toast('এই ফাইল টাইপ সাপোর্ট করে না'); return; }
+
+    if (isImage || isPdf) {
+        var reader = new FileReader();
+        reader.onload = function () {
+            var dataUrl = String(reader.result || '');
+            attachment = {
+                name: file.name,
+                mime: isImage ? (file.type || 'image/jpeg') : 'application/pdf',
+                data: dataUrl.substring(dataUrl.indexOf(',') + 1),
+                size: file.size,
+                preview: isImage ? dataUrl : ''
+            };
+            renderAttachPreview();
+        };
+        reader.readAsDataURL(file);
+    } else {
+        var tr = new FileReader();
+        tr.onload = function () {
+            attachment = {
+                name: file.name,
+                mime: mime,
+                text: String(tr.result || ''),
+                size: file.size,
+                preview: ''
+            };
+            renderAttachPreview();
+        };
+        tr.readAsText(file);
     }
-    var model = ($('model').value || '').trim();
-    if (model) call('setModel', model);
-    call('setKeys', JSON.stringify(keys));
-    toast('Gemini keys saved');
-    refresh();
 }
 
-function blankProfile() {
-    return { name: '', baseUrl: '', apiKey: '', model: '' };
+function formatSize(bytes) {
+    if (!bytes && bytes !== 0) return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
-function profileField(placeholder, value, type, onChange) {
-    var input = document.createElement('input');
-    input.type = type;
-    input.placeholder = placeholder;
-    input.value = value || '';
-    input.autocomplete = 'off';
-    input.oninput = function () { onChange(input.value); };
-    return input;
-}
-
-function renderProfiles() {
-    var box = $('profiles');
+function renderAttachPreview() {
+    var box = $('attachPreview');
     if (!box) return;
     box.innerHTML = '';
-    profiles.forEach(function (p, i) {
-        var wrap = document.createElement('div');
-        wrap.className = 'profile';
+    if (!attachment) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
 
-        var head = document.createElement('div');
-        head.className = 'profile-head';
-        var label = document.createElement('span');
-        label.textContent = 'Profile ' + (i + 1);
-        head.appendChild(label);
-        var remove = document.createElement('button');
-        remove.className = 'msg-btn';
-        remove.title = 'Remove';
-        remove.innerHTML = '<svg class="ico"><use href="#i-x"></use></svg>';
-        remove.onclick = function () {
-            profiles.splice(i, 1);
-            if (!profiles.length) profiles.push(blankProfile());
-            renderProfiles();
-        };
-        head.appendChild(remove);
-        wrap.appendChild(head);
+    var chip = document.createElement('div');
+    chip.className = 'attach-chip';
 
-        wrap.appendChild(profileField('Name', p.name, 'text', function (v) { p.name = v; }));
-        wrap.appendChild(profileField('Base URL (https://api.example.com/v1)', p.baseUrl, 'text', function (v) { p.baseUrl = v; }));
-        wrap.appendChild(profileField('API key', p.apiKey, 'password', function (v) { p.apiKey = v; }));
-        wrap.appendChild(profileField('Model name', p.model, 'text', function (v) { p.model = v; }));
-
-        box.appendChild(wrap);
-    });
-    var count = $('apiCount');
-    if (count && status.mode === 'custom') count.textContent = profiles.length + ' profiles';
-}
-
-function addProfile() {
-    if (profiles.length >= 6) { toast('সর্বোচ্চ ৬টি profile'); return; }
-    profiles.push(blankProfile());
-    renderProfiles();
-}
-
-function saveProfiles() {
-    var clean = profiles.map(function (p) {
-        return {
-            name: (p.name || '').trim(),
-            baseUrl: (p.baseUrl || '').trim(),
-            apiKey: (p.apiKey || '').trim(),
-            model: (p.model || '').trim()
-        };
-    });
-    call('setProfiles', JSON.stringify(clean));
-    toast('Custom profiles saved');
-    refresh();
-}
-
-function renderKeyResults(raw) {
-    var arr = parseJson(raw, []);
-    var box = $('keyResults');
-    if (!box) return;
-    if (!arr.length) { box.textContent = 'কোনো API সেট করা নেই'; return; }
-    var lines = [];
-    for (var i = 0; i < arr.length; i++) {
-        var ok = !!arr[i].ok;
-        lines.push(esc(arr[i].label || ('#' + (i + 1))) + ' [' + esc(arr[i].model || '') + ']: ' +
-            '<span class="' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'OK' : 'fail') + '</span>');
+    var thumb = document.createElement('span');
+    thumb.className = 'attach-thumb';
+    if (attachment.preview) {
+        var img = document.createElement('img');
+        img.src = attachment.preview;
+        thumb.appendChild(img);
+    } else {
+        thumb.innerHTML = '<svg class="ico"><use href="#i-file"></use></svg>';
     }
-    box.innerHTML = lines.join('<br>');
+
+    var meta = document.createElement('span');
+    meta.className = 'attach-meta';
+    var name = document.createElement('strong');
+    name.textContent = attachment.name;
+    var sub = document.createElement('small');
+    sub.textContent = formatSize(attachment.size) + ' · ' + (attachment.text ? 'text' : attachment.mime);
+    meta.appendChild(name);
+    meta.appendChild(sub);
+
+    var remove = document.createElement('button');
+    remove.className = 'msg-btn attach-remove';
+    remove.title = 'Remove';
+    remove.innerHTML = '<svg class="ico"><use href="#i-x"></use></svg>';
+    remove.onclick = function () { attachment = null; renderAttachPreview(); };
+
+    chip.appendChild(thumb);
+    chip.appendChild(meta);
+    chip.appendChild(remove);
+    box.appendChild(chip);
 }
 
 /* ---------- Daily / alarms / notes ---------- */
@@ -436,7 +724,9 @@ function addAlarm() {
     var label = ($('aLabel').value || '').trim() || 'Alarm';
     var h = parseInt($('aHour').value, 10);
     var m = parseInt($('aMinute').value, 10);
-    if (isNaN(h) || isNaN(m)) { toast('HH ও MM দিন'); return; }
+    if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+        toast('HH (0–23) ও MM (0–59) দিন'); return;
+    }
     call('setAlarm', label, h, m);
     $('aHour').value = '';
     $('aMinute').value = '';
@@ -445,49 +735,83 @@ function addAlarm() {
 
 function renderAlarms(raw) {
     var arr = parseJson(raw, []);
+    if (!Array.isArray(arr)) arr = [];
+    alarmsCache = arr;
     var box = $('alarmList');
     if (!box) return;
     box.innerHTML = '';
     if (!arr.length) {
         box.innerHTML = '<div class="empty">কোনো alarm নেই</div>';
-        return;
+    } else {
+        for (var i = 0; i < arr.length; i++) {
+            var a = arr[i];
+            var row = document.createElement('div');
+            row.className = 'item';
+            var span = document.createElement('span');
+            span.textContent = String(a.hour).padStart(2, '0') + ':' +
+                String(a.minute).padStart(2, '0') + '  ·  ' + (a.label || 'Alarm') + '  ·  প্রতিদিন';
+            row.appendChild(span);
+            var del = document.createElement('button');
+            del.className = 'msg-btn';
+            del.title = 'Remove';
+            del.innerHTML = '<svg class="ico"><use href="#i-x"></use></svg>';
+            del.onclick = (function (id) {
+                return function () { call('cancelAlarm', id); };
+            })(a.id);
+            row.appendChild(del);
+            box.appendChild(row);
+        }
     }
-    for (var i = 0; i < arr.length; i++) {
-        var a = arr[i];
-        var row = document.createElement('div');
-        row.className = 'item';
-        var icon = document.createElement('span');
-        icon.innerHTML = '<svg class="ico"><use href="#i-clock"></use></svg>';
-        row.appendChild(icon);
-        var span = document.createElement('span');
-        span.textContent = String(a.hour).padStart(2, '0') + ':' +
-            String(a.minute).padStart(2, '0') + ' — ' + (a.label || 'Alarm');
-        row.appendChild(span);
-        var del = document.createElement('button');
-        del.className = 'msg-btn';
-        del.title = 'Remove';
-        del.innerHTML = '<svg class="ico"><use href="#i-x"></use></svg>';
-        del.onclick = function (id) { return function () { call('cancelAlarm', id); }; }(a.id);
-        row.appendChild(del);
-        box.appendChild(row);
-    }
-    $('alarmCount').textContent = arr.length;
+    if ($('alarmCount')) $('alarmCount').textContent = arr.length;
+    renderDashboard();
 }
 
 function renderNotes(raw) {
     var arr = parseJson(raw, []);
+    if (!Array.isArray(arr)) arr = [];
+    notesCache = arr;
     var box = $('noteList');
+    if (box) {
+        box.innerHTML = '';
+        if (!arr.length) {
+            box.innerHTML = '<div class="empty">এখনো কোনো নোট নেই</div>';
+        } else {
+            for (var i = arr.length - 1; i >= 0 && i > arr.length - 41; i--) {
+                var note = arr[i];
+                var row = document.createElement('div');
+                row.className = 'item';
+                var span = document.createElement('span');
+                span.textContent = note.text;
+                row.appendChild(span);
+                var copy = document.createElement('button');
+                copy.className = 'msg-btn copy';
+                copy.title = 'Copy';
+                copy.innerHTML = '<svg class="ico"><use href="#i-copy"></use></svg>';
+                copy.onclick = (function (t) {
+                    return function () { copyText(t); };
+                })(note.text);
+                row.appendChild(copy);
+                box.appendChild(row);
+            }
+        }
+    }
+    renderDashNotes();
+    renderDashboard();
+}
+
+function renderDashNotes() {
+    var box = $('dashNotes');
     if (!box) return;
     box.innerHTML = '';
-    if (!arr.length) {
+    if (!notesCache.length) {
         box.innerHTML = '<div class="empty">এখনো কোনো নোট নেই</div>';
         return;
     }
-    for (var i = arr.length - 1; i >= 0 && i > arr.length - 40; i--) {
+    for (var i = notesCache.length - 1; i >= 0 && i > notesCache.length - 4; i--) {
         var row = document.createElement('div');
         row.className = 'item';
         var span = document.createElement('span');
-        span.textContent = arr[i].text;
+        span.textContent = notesCache[i].text;
         row.appendChild(span);
         box.appendChild(row);
     }
@@ -503,7 +827,7 @@ window.txOnEvent = function (event, payload) {
         setBusy(data === true || data === 'true');
     } else if (event === 'result') {
         setBusy(false);
-        addMessage('bot', data.reply || 'done', data.logs || []);
+        addMessage('bot', (data && data.reply) || 'done', (data && data.logs) || []);
     } else if (event === 'notes') {
         renderNotes(data);
     } else if (event === 'alarms') {
@@ -514,15 +838,21 @@ window.txOnEvent = function (event, payload) {
 };
 
 document.addEventListener('DOMContentLoaded', function () {
+    overlayMode = location.hash === '#overlay';
+    if (overlayMode) document.body.classList.add('overlay-mode');
+
     var saved = null;
     try { saved = localStorage.getItem('txgent.theme'); } catch (e) {}
-    applyTheme(saved === 'dark');
+    var dark = saved
+        ? saved === 'dark'
+        : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    applyTheme(dark);
 
-    if (location.hash === '#overlay') {
-        document.body.classList.add('overlay-mode');
-    }
+    buildKeyFields();
+    profiles = [blankProfile()];
+    renderProfiles();
 
-    showPage('chat');
+    showPage(overlayMode ? 'chat' : 'dashboard');
     refresh();
     renderNotes(call('getNotes') || '[]');
     renderAlarms(call('getAlarms') || '[]');
@@ -530,15 +860,23 @@ document.addEventListener('DOMContentLoaded', function () {
     addMessage('bot', 'txgent প্রস্তুত। নিচে আপনার কাজ লিখুন — শুধু Send বাটনে পাঠাবে।');
 
     var prompt = $('prompt');
-    prompt.addEventListener('input', autosize);
-    prompt.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') {
-            // Enter always inserts a new line; sending happens only via the button.
-            e.stopPropagation();
+    if (prompt) prompt.addEventListener('input', autosize);
+
+    var fileInput = $('fileInput');
+    if (fileInput) fileInput.addEventListener('change', onFilePicked);
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            if (overlayMode) call('collapseOverlay');
+            else closeDrawer();
         }
     });
 
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') closeDrawer();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) refresh();
     });
+    if (window.TxAgent) {
+        setInterval(function () { if (!document.hidden) refresh(); }, 2500);
+    }
 });

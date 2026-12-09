@@ -58,7 +58,8 @@ object ActionExecutor {
             svc().press(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS); "quick settings"
         }
         "open_app" -> {
-            val pkg = c.optString("package", "")
+            val requested = c.optString("package", "")
+            val pkg = resolvePackage(requested) ?: throw Exception("app not found: $requested")
             val ctx = appContext()
             val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
                 ?: throw Exception("app not found: $pkg")
@@ -105,8 +106,32 @@ object ActionExecutor {
         ?: throw Exception("App context unavailable")
 
     private fun openUrl(url: String) {
-        if (url.isBlank()) throw Exception("empty url")
-        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val clean = url.trim()
+        if (clean.isBlank()) throw Exception("empty url")
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
+            throw Exception("url must start with http(s)://")
+        }
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         appContext().startActivity(i)
+    }
+
+    private fun resolvePackage(input: String): String? {
+        val raw = input.trim()
+        if (raw.contains('.')) return raw
+        return when (raw.lowercase()) {
+            "messenger" -> "com.facebook.orca"
+            "facebook" -> "com.facebook.katana"
+            "chrome", "browser" -> "com.android.chrome"
+            "whatsapp" -> "com.whatsapp"
+            "youtube" -> "com.google.android.youtube"
+            "gmail", "email" -> "com.google.android.gm"
+            "maps" -> "com.google.android.apps.maps"
+            "instagram" -> "com.instagram.android"
+            "telegram" -> "org.telegram.messenger"
+            "settings" -> "com.android.settings"
+            "phone", "dialer" -> "com.android.dialer"
+            "camera" -> "com.android.camera"
+            else -> null
+        }
     }
 }

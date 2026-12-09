@@ -5,7 +5,9 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -21,10 +23,15 @@ class OverlayService : Service() {
 
     companion object {
         @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        @Volatile
         private var current: OverlayService? = null
 
         fun collapseCurrent() {
-            current?.collapse()
+            val svc = current ?: return
+            Handler(Looper.getMainLooper()).post { svc.collapse() }
         }
     }
 
@@ -53,7 +60,10 @@ class OverlayService : Service() {
             return
         }
         buildOverlay()
+        isRunning = true
     }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildOverlay() {
@@ -61,7 +71,7 @@ class OverlayService : Service() {
 
         val bubble = ImageView(this).apply {
             setImageResource(R.drawable.ic_bubble)
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
             scaleType = ImageView.ScaleType.FIT_CENTER
             elevation = dp(10).toFloat()
             contentDescription = "txgent"
@@ -70,10 +80,11 @@ class OverlayService : Service() {
 
         val web = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                (dm.widthPixels * 0.92f).toInt(),
-                (dm.heightPixels * 0.62f).toInt()
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
             )
             visibility = View.GONE
+            setBackgroundColor(0x00000000)
         }
         webView = web
 
@@ -96,6 +107,7 @@ class OverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = 30
             y = 220
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         params = lp
 
@@ -142,18 +154,26 @@ class OverlayService : Service() {
     }
 
     private fun toggle() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            Handler(Looper.getMainLooper()).post { toggle() }
+            return
+        }
+        val dm = resources.displayMetrics
         expanded = !expanded
         webView?.visibility = if (expanded) View.VISIBLE else View.GONE
         bubbleView?.visibility = if (expanded) View.GONE else View.VISIBLE
         params?.let { p ->
-            p.width = if (expanded) (resources.displayMetrics.widthPixels * 0.92f).toInt()
-            else WindowManager.LayoutParams.WRAP_CONTENT
-            p.height = if (expanded) (resources.displayMetrics.heightPixels * 0.62f).toInt()
-            else WindowManager.LayoutParams.WRAP_CONTENT
-            p.flags = if (expanded) {
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            if (expanded) {
+                p.x = dp(6)
+                p.y = dp(54)
+                p.width = dm.widthPixels - dp(12)
+                p.height = (dm.heightPixels * 0.72f).toInt()
+                p.flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             } else {
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                p.width = WindowManager.LayoutParams.WRAP_CONTENT
+                p.height = WindowManager.LayoutParams.WRAP_CONTENT
+                p.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
             }
             try {
@@ -166,6 +186,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         current = null
+        isRunning = false
         webView?.let { UiBus.unregister(it) }
         container?.let {
             try {

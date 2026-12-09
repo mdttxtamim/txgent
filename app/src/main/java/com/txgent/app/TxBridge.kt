@@ -1,5 +1,6 @@
 package com.txgent.app
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -7,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import android.webkit.JavascriptInterface
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
@@ -17,16 +19,51 @@ import java.net.URLEncoder
 class TxBridge(private val context: Context) {
     private val app get() = context.applicationContext
 
+    private fun maskKey(key: String): String =
+        if (key.isBlank()) "" else "••••" + key.takeLast(4)
+
+    private fun accessibilityEnabled(): Boolean {
+        if (TxAgentAccessibilityService.instance != null) return true
+        return try {
+            val am = app.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+            am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { it.resolveInfo.serviceInfo.packageName == app.packageName }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun profileCount(): Int {
+        val arr = try {
+            JSONArray(AgentEngine.getProfiles())
+        } catch (e: Exception) {
+            JSONArray()
+        }
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("baseUrl").isNotBlank() &&
+                o.optString("apiKey").isNotBlank() &&
+                o.optString("model").isNotBlank()
+            ) n++
+        }
+        return n
+    }
+
     @JavascriptInterface
     fun getStatus(): String {
         val o = JSONObject()
-        o.put("accessibility", TxAgentAccessibilityService.instance != null)
+        val keys = AgentEngine.getKeys()
+        o.put("accessibility", accessibilityEnabled())
         o.put("overlay", Settings.canDrawOverlays(app))
+        o.put("overlayRunning", OverlayService.isRunning)
         o.put("notifications", NotificationManagerCompat.from(app).areNotificationsEnabled())
-        o.put("keys", AgentEngine.getKeys().count { it.isNotBlank() })
+        o.put("keys", keys.count { it.isNotBlank() })
         o.put("keySlots", 6)
+        o.put("keyMasks", JSONArray().apply { keys.take(6).forEach { put(maskKey(it)) } })
         o.put("mode", AgentEngine.getMode())
         o.put("profiles", AgentEngine.getProfiles())
+        o.put("profilesCount", profileCount())
         o.put("model", AgentEngine.getModel())
         o.put("activeKey", AgentEngine.activeIndex() + 1)
         o.put("dailyHour", Prefs.getInt("daily_hour", 5))
@@ -39,14 +76,35 @@ class TxBridge(private val context: Context) {
 
     @JavascriptInterface
     fun setKeys(json: String) {
-        val arr = try {
+        val incoming = try {
             JSONArray(json)
         } catch (e: Exception) {
             JSONArray()
         }
-        val list = (0 until arr.length()).map { arr.optString(it, "").trim() }
-        AgentEngine.setKeys(list)
-        UiBus.toast(app, "Gemini keys saved: ${list.count { it.isNotBlank() }}")
+        val existing = AgentEngine.getKeys()
+        val merged = (0 until 6).map { i ->
+            val raw = if (i < incoming.length() && !incoming.isNull(i)) {
+                incoming.optString(i, "").trim()
+            } else ""
+            if (raw.isBlank()) existing.getOrElse(i) { "" } else raw
+        }
+        if (merged.none { it.isNotBlank() }) {
+            UiBus.toast(app, "কমপক্ষে ১টি API key দিন")
+            return
+        }
+        AgentEngine.setKeys(merged)
+        UiBus.toast(app, "Gemini keys saved: ${merged.count { it.isNotBlank() }}")
+        refresh()
+    }
+
+    @JavascriptInterface
+    fun clearKey(index: Int) {
+        val keys = AgentEngine.getKeys().toMutableList()
+        if (index in keys.indices) {
+            keys[index] = ""
+            AgentEngine.setKeys(keys)
+            UiBus.toast(app, "Key #${index + 1} cleared")
+        }
         refresh()
     }
 
@@ -82,7 +140,11 @@ class TxBridge(private val context: Context) {
     @JavascriptInterface
     fun testKeys() {
         Thread {
-            UiBus.emit("keys", AgentEngine.keyStatus())
+            try {
+                UiBus.emit("keys", AgentEngine.keyStatus())
+            } catch (e: Exception) {
+                UiBus.emit("keys", "[]")
+            }
         }.start()
     }
 
@@ -92,6 +154,7 @@ class TxBridge(private val context: Context) {
         app.startActivity(
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+        refresh()
     }
 
     @JavascriptInterface
@@ -129,16 +192,26 @@ class TxBridge(private val context: Context) {
             requestOverlay()
             return
         }
-        val i = Intent(app, OverlayService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(i)
-        else app.startService(i)
-        UiBus.toast(app, "Floating panel started")
+        if (OverlayService.isRunning) {
+            UiBus.toast(app, "Floating panel already running")
+            return
+        }
+        try {
+            val i = Intent(app, OverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(i)
+            else app.startService(i)
+            UiBus.toast(app, "Floating panel started")
+        } catch (e: Exception) {
+            UiBus.toast(app, "Overlay start failed: ${e.message}")
+        }
+        refresh()
     }
 
     @JavascriptInterface
     fun stopOverlay() {
         app.stopService(Intent(app, OverlayService::class.java))
         UiBus.toast(app, "Floating panel stopped")
+        refresh()
     }
 
     @JavascriptInterface
@@ -147,11 +220,31 @@ class TxBridge(private val context: Context) {
     }
 
     @JavascriptInterface
-    fun runTask(text: String) {
+    fun runTask(text: String, attachmentJson: String) {
         if (text.isBlank()) return
+
+        val att = try {
+            if (attachmentJson.isBlank()) null else {
+                val o = JSONObject(attachmentJson)
+                val mime = o.optString("mime", "")
+                val data = o.optString("data", "")
+                if (mime.isBlank() || data.isBlank()) null
+                else AgentAttachment(mime, data, o.optString("name", "file"))
+            }
+        } catch (e: Exception) {
+            null
+        }
+
         UiBus.emit("busy", "true")
         Thread {
-            val system = """
+            try {
+                val screen = try {
+                    TxAgentAccessibilityService.instance?.pageText(2500) ?: ""
+                } catch (e: Exception) {
+                    ""
+                }
+                val dm = app.resources.displayMetrics
+                val system = """
 You are txgent, an AI agent running on the user's Android phone. The user gives a task in plain language.
 Reply with ONLY minified JSON, no markdown fences:
 {"reply":"short message to the user","actions":[{"type":"..."}]}
@@ -168,37 +261,58 @@ Supported action objects (use only these):
 {"type":"alarm","label":"...","hour":7,"minute":30}
 {"type":"wait","ms":500}
 {"type":"toast","text":"..."}
-Rules: coordinates are screen pixels in the current orientation. For typing, an input must already be focused (use a click action first). Do not invent coordinates if you cannot see the screen; explain in reply instead. Never claim an action succeeded unless you emitted it. Keep actions minimal and safe.
+Rules: coordinates are screen pixels in the current orientation (screen is ${dm.widthPixels}x${dm.heightPixels}). For typing, an input must already be focused (use a click action first). Do not invent coordinates if you cannot see the screen; explain in reply instead. Never claim an action succeeded unless you emitted it. Keep actions minimal and safe. Common package names: Messenger com.facebook.orca, Facebook com.facebook.katana, Chrome com.android.chrome, WhatsApp com.whatsapp, YouTube com.google.android.youtube, Gmail com.google.android.gm.
 """.trimIndent()
 
-            val result = AgentEngine.generate(text, system)
-            if (result.isFailure) {
-                val err = JSONObject()
-                    .put("reply", "All API endpoints failed: ${result.exceptionOrNull()?.message}")
-                    .put("actions", JSONArray())
-                    .put("logs", JSONArray().put("failover exhausted"))
-                UiBus.emit("result", err.toString())
-                UiBus.emit("busy", "false")
-                return@Thread
-            }
+                val userPrompt = buildString {
+                    append(text)
+                    if (screen.isNotBlank()) {
+                        append("\n\nCurrent screen (")
+                        append(dm.widthPixels)
+                        append("x")
+                        append(dm.heightPixels)
+                        append(" px):\n")
+                        append(screen.take(2500))
+                    }
+                }
 
-            var raw = result.getOrThrow().trim()
-            if (raw.startsWith("```")) {
-                raw = raw.substringAfter("```json").substringBefore("```").trim()
-                if (raw.isBlank()) raw = result.getOrThrow().substringAfter("```").substringBefore("```").trim()
-            }
-            val parsed = try {
-                JSONObject(raw)
+                val result = AgentEngine.generate(userPrompt, system, att)
+                if (result.isFailure) {
+                    val err = JSONObject()
+                        .put("reply", "All API endpoints failed: ${result.exceptionOrNull()?.message}")
+                        .put("actions", JSONArray())
+                        .put("logs", JSONArray().put("failover exhausted"))
+                    UiBus.emit("result", err.toString())
+                    UiBus.emit("busy", "false")
+                    return@Thread
+                }
+
+                var raw = result.getOrThrow().trim()
+                if (raw.startsWith("```")) {
+                    raw = raw.substringAfter("```json").substringBefore("```").trim()
+                    if (raw.isBlank()) {
+                        raw = result.getOrThrow().substringAfter("```").substringBefore("```").trim()
+                    }
+                }
+                val parsed = try {
+                    JSONObject(raw)
+                } catch (e: Exception) {
+                    JSONObject().put("reply", result.getOrThrow()).put("actions", JSONArray())
+                }
+
+                val actions = parsed.optJSONArray("actions") ?: JSONArray()
+                ActionExecutor.execute(actions) { logs ->
+                    parsed.put("logs", logs)
+                    UiBus.emit("result", parsed.toString())
+                    UiBus.emit("notes", NotesStore.all().toString())
+                    UiBus.emit("alarms", AlarmStore.all().toString())
+                    UiBus.emit("busy", "false")
+                }
             } catch (e: Exception) {
-                JSONObject().put("reply", result.getOrThrow()).put("actions", JSONArray())
-            }
-
-            val actions = parsed.optJSONArray("actions") ?: JSONArray()
-            ActionExecutor.execute(actions) { logs ->
-                parsed.put("logs", logs)
-                UiBus.emit("result", parsed.toString())
-                UiBus.emit("notes", NotesStore.all().toString())
-                UiBus.emit("alarms", AlarmStore.all().toString())
+                val err = JSONObject()
+                    .put("reply", "Error: ${e.message}")
+                    .put("actions", JSONArray())
+                UiBus.emit("result", err.toString())
                 UiBus.emit("busy", "false")
             }
         }.start()

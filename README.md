@@ -10,14 +10,14 @@
   - **Gemini:** শুধু ৬টি পর্যন্ত API key দিন; model স্বয়ংক্রিয়ভাবে বাছা/rotate হয় (404 হলে available model discover করে)।
   - **Custom:** Base URL + Name + API key + Model name — OpenAI-compatible endpoint, ৬টি profile পর্যন্ত।
 - **Loop failover:** কোনো key-তে quota শেষ / 401 / 403 / 404 হলে পরের key/profile-এ automatic চলে যায়; task মাঝপথে থামে না। key তখনই বদলায় যখন সত্যিই fail করে।
-- **ChatGPT-ধাঁচের মনোক্রোম UI:** হালকা/গাঢ় থিম (SVG icon), বাম দিকে drawer-ভিত্তিক multi-page dashboard, মেইন পেজ পুরোটাই messaging/chat — কোনো account নেই।
-- **Message actions:** পাঠানো prompt-এ copy/edit, উত্তরে শুধু retry।
-- **Compact floating bubble:** ছোট গোল বাটন, টেনে সরানো যায়; ট্যাপে শুধু chat প্যানেল খোলে (পুরো dashboard নয়), X চাপলে আবার bubble-এ ছোট হয়ে যায়।
-- **Natural-language tasks:** "Google-এ সার্চ করো", "browser খুলুন", "এই টেক্সটটি টাইপ করো", "এলার্ম সেট করো", "নোট রাখো" — Gemini কাজের plan (JSON actions) বানায়, bridge সেটা চালায়।
+- **ChatGPT-ধাঁচের মনোক্রোম UI:** হালকা/গাঢ় থিম (SVG icon), বাম দিকে drawer-ভিত্তিক multi-page dashboard, আলাদা **Dashboard** পেজ (API, permission, alarm, notes-এর live count), মেইন কাজ messaging/chat — কোনো account নেই।
+- **Message actions:** পাঠানো prompt-এ copy/edit, উত্তরে শুধু retry; chat-এ ছবি/PDF/টেক্সট ফাইল attach করা যায়।
+- **Compact floating bubble:** ছোট গোল বাটন (52dp), টেনে সরানো যায়; ট্যাপে শুধু chat প্যানেল খোলে (পুরো dashboard নয়), X চাপলে আবার bubble-এ ছোট হয়ে যায় — close সবসময় main thread-এ চলে, তাই আটকে যায় না।
+- **Natural-language tasks:** "Google-এ সার্চ করো", "browser খুলুন", "এই টেক্সটটি টাইপ করো", "এলার্ম সেট করো", "নোট রাখো" — Gemini কাজের plan (JSON actions) বানায়, bridge সেটা চালায়। বর্তমান স্ক্রিনের টেক্সটও model-কে দেওয়া হয়, তাই click/type বেশি নির্ভুল।
 - **Floating panel:** যেকোনো অ্যাপের উপরে ভাসমান ছোট বাটন; টেনে wherever সরানো যায়, ট্যাপ করলে expanded chat panel খুলে যায়।
 - **Accessibility actions:** `click`, `long_click`, `swipe`, `type`, `home`, `back`, `recents`, `notifications`, `quick_settings`, `open_app`, `open_url`।
-- **Alarms:** যতগুলো চান (১০টাও হয়) সেট করা যায়; রিবুটের পর Automatic reschedule।
-- **Daily task:** নির্দিষ্ট সময়ে (ডিফল্ট ০৫:০০) Gemini-কে prompt পাঠায়, উত্তর notes-এ save করে notification দেখায় — সব Gemini দিয়েই, আলাদা Claude key লাগবে না।
+- **Alarms:** যতগুলো চান (১০টাও হয়) সেট করা যায়; প্রতিদিন repeat হয় এবং রিবুটের পর Automatic reschedule। Alarm-এর জন্য আলাদা শব্দসহ notification channel।
+- **Daily task:** নির্দিষ্ট সময়ে (ডিফল্ট ০৫:০০) API-কে prompt পাঠায়, উত্তর notes-এ save করে notification দেখায়।
 - **Notes:** ইন-অ্যাপ note store; daily task ও agent-এর `note` action এখানে লেখে।
 - **Encrypted local storage:** key/generic ডেটা Android Keystore-ভিত্তিক `EncryptedSharedPreferences`-এ থাকে (fallback: private prefs)।
 
