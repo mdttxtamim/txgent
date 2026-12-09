@@ -162,6 +162,14 @@ class OverlayService : Service() {
         expanded = !expanded
         webView?.visibility = if (expanded) View.VISIBLE else View.GONE
         bubbleView?.visibility = if (expanded) View.GONE else View.VISIBLE
+        if (!expanded) {
+            try {
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.hideSoftInputFromWindow(webView?.windowToken, 0)
+            } catch (_: Exception) {
+            }
+            webView?.clearFocus()
+        }
         params?.let { p ->
             if (expanded) {
                 p.x = dp(6)

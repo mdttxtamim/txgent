@@ -419,7 +419,7 @@ function renderMessages() {
     if (!box) return;
     box.innerHTML = '';
 
-    messages.forEach(function (m) {
+    messages.forEach(function (m, index) {
         var row = document.createElement('div');
         row.className = 'msg-row ' + (m.role === 'user' ? 'right' : 'left');
 
@@ -443,10 +443,10 @@ function renderMessages() {
         if (m.role === 'user') {
             actions.appendChild(actionButton('Copy', 'i-copy', function () { copyText(m.text); }));
             actions.appendChild(actionButton('Edit', 'i-edit', function () { startEdit(m.id); }));
-        } else {
+        } else if (hasUserBefore(index)) {
             actions.appendChild(actionButton('Retry', 'i-retry', function () { retry(m.id); }));
         }
-        bubble.appendChild(actions);
+        if (actions.childNodes.length) bubble.appendChild(actions);
 
         row.appendChild(bubble);
         box.appendChild(row);
@@ -463,6 +463,13 @@ function renderMessages() {
     }
 
     box.scrollTop = box.scrollHeight;
+}
+
+function hasUserBefore(index) {
+    for (var i = index - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') return true;
+    }
+    return false;
 }
 
 function actionButton(title, icon, handler) {
@@ -502,6 +509,7 @@ function runAgent(text, att) {
         setBusy(false);
         return;
     }
+    if (busy) { toast('একটা কাজ এখনো চলছে — শেষ হলে আবার দিন'); return; }
     setBusy(true);
     call('runTask', text, att ? JSON.stringify(att) : '');
 }
@@ -571,6 +579,7 @@ function startEdit(id) {
 }
 
 function retry(id) {
+    if (busy) { toast('একটা কাজ এখনো চলছে — শেষ হলে আবার চেষ্টা করুন'); return; }
     var index = -1;
     for (var i = 0; i < messages.length; i++) {
         if (messages[i].id === id) { index = i; break; }
@@ -628,6 +637,7 @@ function onFilePicked(e) {
 
     if (isPdf && status.mode === 'custom') { toast('PDF শুধু Gemini mode-এ পাঠানো যায়'); return; }
     if (!isImage && !isPdf && !isText) { toast('এই ফাইল টাইপ সাপোর্ট করে না'); return; }
+    if (isText && file.size > 300 * 1024) { toast('টেক্সট ফাইল ৩০০ KB-এর মধ্যে দিন'); return; }
 
     if (isImage || isPdf) {
         var reader = new FileReader();
